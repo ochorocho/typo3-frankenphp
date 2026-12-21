@@ -18,6 +18,7 @@ use TYPO3\CMS\Core\Cache\Frontend\FrontendInterface;
 use TYPO3\CMS\Core\Context\Context;
 use TYPO3\CMS\Core\Context\DateTimeAspect;
 use TYPO3\CMS\Core\Core\RequestId;
+use TYPO3\CMS\Core\EventDispatcher\ListenerProvider;
 
 final class WorkerStateResetterTest extends TestCase
 {
@@ -107,6 +108,26 @@ final class WorkerStateResetterTest extends TestCase
         $aspects = \Closure::bind(static fn(): array => $context->aspects, null, Context::class)();
         self::assertSame([], $aspects);
         self::assertFalse($context->hasAspect('custom'));
+    }
+
+    #[Test]
+    public function afterResponseForgetsListenersAddedAfterBoot(): void
+    {
+        // The frontend's and the backend's RequestHandler add their
+        // PublicUrlPrefixer at runtime. Kept, a frontend request after a
+        // backend one runs both and writes "//fileadmin/...".
+        $listenerProvider = new ListenerProvider(new Container());
+        $listenerProvider->addListener('Vendor\\BootEvent', 'Vendor\\BootListener');
+        $container = WorkerTestContainer::create([ListenerProvider::class => $listenerProvider], [ListenerProvider::class]);
+        $resetter = new WorkerStateResetter();
+        $snapshot = $resetter->capture($container);
+        $bootListeners = $listenerProvider->getAllListenerDefinitions();
+        $listenerProvider->addListener('Vendor\\BootEvent', 'Vendor\\RuntimeListener', 'onEvent');
+        $listenerProvider->addListener('Vendor\\RuntimeEvent', 'Vendor\\RuntimeListener');
+
+        $resetter->afterResponse($snapshot, $container);
+
+        self::assertSame($bootListeners, $listenerProvider->getAllListenerDefinitions());
     }
 
     #[Test]

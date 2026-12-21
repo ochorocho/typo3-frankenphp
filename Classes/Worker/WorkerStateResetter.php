@@ -16,6 +16,7 @@ use TYPO3\CMS\Core\Cache\Frontend\FrontendInterface;
 use TYPO3\CMS\Core\Context\Context;
 use TYPO3\CMS\Core\Core\RequestId;
 use TYPO3\CMS\Core\DataHandling\DataHandler;
+use TYPO3\CMS\Core\EventDispatcher\ListenerProvider;
 use TYPO3\CMS\Core\Log\LogManager;
 use TYPO3\CMS\Core\MetaTag\MetaTagManagerRegistry;
 use TYPO3\CMS\Core\Page\AssetCollector;
@@ -79,6 +80,9 @@ final readonly class WorkerStateResetter
             metaTagRegistryState: $container->get(MetaTagManagerRegistry::class)->getState(),
             menuTypeToClassMapping: $menuFactoryMapping,
             keepIds: $keepIds,
+            listenerDefinitions: $container->has(ListenerProvider::class)
+                ? self::listeners($container->get(ListenerProvider::class))
+                : null,
         );
     }
 
@@ -260,6 +264,17 @@ final readonly class WorkerStateResetter
         $container->get(AssetCollector::class)->updateState($snapshot->assetCollectorState);
         $container->get(MetaTagManagerRegistry::class)->updateState($snapshot->metaTagRegistryState);
 
+        // The frontend's and the backend's RequestHandler add listeners at
+        // runtime (their PublicUrlPrefixer). Kept, a frontend request after a
+        // backend one runs both prefixers and writes "//fileadmin/...".
+        if ($snapshot->listenerDefinitions !== null && $container->has(ListenerProvider::class)) {
+            $listenerProvider = $container->get(ListenerProvider::class);
+            $bootListeners = $snapshot->listenerDefinitions;
+            \Closure::bind(static function () use ($listenerProvider, $bootListeners): void {
+                $listenerProvider->listeners = $bootListeners;
+            }, null, ListenerProvider::class)();
+        }
+
         if ($container->has(MenuContentObjectFactory::class)) {
             $menuFactory = $container->get(MenuContentObjectFactory::class);
             $bootMapping = $snapshot->menuTypeToClassMapping;
@@ -267,6 +282,14 @@ final readonly class WorkerStateResetter
                 $menuFactory->menuTypeToClassMapping = $bootMapping;
             }, null, MenuContentObjectFactory::class)();
         }
+    }
+
+    /**
+     * @return array<string, array<string, mixed>>
+     */
+    private static function listeners(ListenerProvider $listenerProvider): array
+    {
+        return \Closure::bind(static fn(): array => $listenerProvider->listeners, null, ListenerProvider::class)();
     }
 
     /**
