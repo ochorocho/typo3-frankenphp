@@ -68,7 +68,8 @@ After response N (`WorkerStateResetter::afterResponse()`):
 3. Every container instance outside the keep set is discarded.
 4. Pinned services with per-request state are reset: all `Context` aspects
    removed, `cache.runtime` flushed, boot state replayed into
-   `AssetCollector` / `MetaTagManagerRegistry` / `MenuContentObjectFactory`.
+   `AssetCollector` / `MetaTagManagerRegistry` / `MenuContentObjectFactory`,
+   and the `ListenerProvider`'s listeners set back to those after boot.
 5. `PageRenderer` is re-created and fed the post-boot state (assets added by
    `ext_localconf.php` survive), and the `Application` for the next request is
    resolved so its middleware chain is built off the critical path.
@@ -309,6 +310,10 @@ because the process dies after every request.
 - `DataHandler::$recordsToClearCacheFor` and `PublicUrlPrefixer::$isProcessingUrl`
   are static and only reset on the happy path. TYPO3 v15 makes the DataHandler
   queue per instance; `PublicUrlPrefixer` is still static.
+- The frontend's and the backend's `RequestHandler` add their `PublicUrlPrefixer`
+  with `ListenerProvider::addListener()` on every request, and nothing removes it.
+  Kept, a frontend request after a backend one runs both and writes
+  `//fileadmin/…`, which browsers take for a host named `fileadmin`.
 - `SystemEnvironmentBuilder` sets `EXEC_TIME` & co. once per process.
 - TYPO3 v15's `RequestClock` is an early synthetic service frozen at the boot
   `EXEC_TIME`; nothing re-creates it per request. The resetter replaces it in
@@ -397,6 +402,7 @@ first use.
 | `Backend\Template\Components\DocHeaderComponent`, `ButtonBar`, `MenuRegistry` | Buttons of the current module | Non-shared in v15 (shared in v14, where they are curated discards) |
 | `*Controller` | Hold the request, view and module data | Discarded (`/Controller$/`) |
 | `Backend\Resource\PublicUrlPrefixer`, `Frontend\Resource\PublicUrlPrefixer` | Static `$isProcessingUrl`, reset only on the happy path | Reset in `afterResponse()` |
+| `Core\EventDispatcher\ListenerProvider` | Listeners added at runtime (the `RequestHandler`s' `PublicUrlPrefixer`) | Pinned, boot listeners restored |
 | `Core\Imaging\IconFactory` | Returns the cached `Icon` itself and callers mutate it (`setTitle()`) | `cache.runtime` flushed per request (key not on the keep list) |
 
 ### Needs care when pinned

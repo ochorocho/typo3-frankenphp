@@ -18,6 +18,8 @@ final class WorkerStateSnapshot
      * @param array<string, class-string> $menuTypeToClassMapping
      * @param array<string, true>|null $keepIds service ids that survive a request; null when the
      *                                          container carries no classification (nothing is discarded)
+     * @param array<string, array<string, mixed>>|null $listenerDefinitions the ListenerProvider's listeners after boot;
+     *                                                                       null when the container has none
      */
     public function __construct(
         public readonly array $pageRendererState,
@@ -25,5 +27,6 @@ final class WorkerStateSnapshot
         public readonly array $metaTagRegistryState,
         public readonly array $menuTypeToClassMapping,
         public readonly ?array $keepIds = null,
+        public readonly ?array $listenerDefinitions = null,
     ) {}
 }
